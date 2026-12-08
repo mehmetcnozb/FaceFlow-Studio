@@ -32,7 +32,7 @@ Google Drive için kendi masaüstü OAuth istemcinizin `credentials.json` dosyas
 
 ## Doğrulama ve sınırlar
 
-22 otomatik test geçti; arayüz açılışı, yeni seçimler ve gerçek referans fotoğrafla CPU üzerinde Dengeli/Hızlı profilleri kontrol edildi. GPU kurulum indirmesi tamamlanamadığı için gerçek CUDA analizi doğrulanmadı. Gerçek Drive hesabıyla uçtan uca aktarım da doğrulanmadı.
+29 otomatik test geçti; arayüz açılışı, yeni seçimler ve gerçek referans fotoğrafla CPU üzerinde Dengeli/Hızlı profilleri kontrol edildi. GPU kurulum indirmesi tamamlanamadığı için gerçek CUDA analizi doğrulanmadı. Gerçek Drive hesabıyla uçtan uca aktarım da doğrulanmadı.
 
 Akıllı tarama kısa görünümleri, Hızlı profil küçük/uzaktaki yüzleri kaçırabilir. Video görünme süresi örneklemeye dayalı tahmindir. Ayrıntılı kontrol için akıllı taramayı kapatıp daha yüksek FPS kullanın.
 

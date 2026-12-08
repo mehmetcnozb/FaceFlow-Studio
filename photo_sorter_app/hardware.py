@@ -109,6 +109,20 @@ class FaceEngine:
 def read_image(path):
     import cv2
     import numpy as np
+    from pathlib import Path
+    if Path(path).suffix.lower() in {'.heic', '.heif'}:
+        try:
+            from pillow_heif import register_heif_opener
+        except ImportError as exc:
+            raise RuntimeError('HEIC/HEIF desteği eksik. KUR.bat dosyasını çalıştırın.') from exc
+        from PIL import Image, ImageOps
+        register_heif_opener(thumbnails=False)
+        try:
+            with Image.open(path) as image:
+                rgb = np.asarray(ImageOps.exif_transpose(image).convert('RGB'))
+                return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        except (OSError, ValueError) as exc:
+            raise ValueError('HEIC/HEIF fotoğraf okunamadı; dosya bozuk veya biçimi desteklenmiyor.') from exc
     image = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
     if image is None:
         raise ValueError(f'Görüntü okunamadı: {path}')

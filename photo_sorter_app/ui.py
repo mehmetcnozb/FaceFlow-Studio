@@ -4,7 +4,7 @@ import queue
 import threading
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
-from domain import Job, PROFILES
+from domain import Job, PROFILES, result_counts
 from drive import DriveClient, folder_id
 from worker import SortWorker
 
@@ -25,6 +25,7 @@ class PhotoSorterApp(ctk.CTk):
         self.configure(fg_color='#0b1120')
         self.events = queue.Queue(maxsize=256)
         self.stop = threading.Event()
+        self.not_found = 0
         self.busy = False
         self.closing = False
         self.controls = []
@@ -81,7 +82,7 @@ class PhotoSorterApp(ctk.CTk):
         self.overall = ctk.CTkProgressBar(panel, height=10, progress_color='#2dd4bf')
         self.overall.grid(row=3, column=0, sticky='ew', padx=24, pady=8)
         self.overall.set(0)
-        self.stats = ctk.CTkLabel(panel, text='Taranan 0 · Kaydedilen 0 · Hata 0')
+        self.stats = ctk.CTkLabel(panel, text=result_counts(0, 0, 0, 0))
         self.stats.grid(row=4, column=0, padx=24)
         self.eta = ctk.CTkLabel(panel, text='Tahmini kalan süre: hesaplanıyor', text_color='#94a3b8')
         self.eta.grid(row=5, column=0, padx=24, pady=(0, 16))
@@ -103,6 +104,8 @@ class PhotoSorterApp(ctk.CTk):
         self.log_box = ctk.CTkTextbox(panel, fg_color='#0b1120', font=ctk.CTkFont(size=12))
         self.log_box.grid(row=9, column=0, sticky='nsew', padx=24, pady=(8, 24))
         self.log_box.configure(state='disabled')
+        self.result_label = ctk.CTkLabel(panel, text='Sonuç bekleniyor', wraplength=420, justify='left', text_color='#94a3b8')
+        self.result_label.grid(row=10, column=0, sticky='ew', padx=24, pady=(0, 16))
         self.after(80, self.drain)
         self.protocol('WM_DELETE_WINDOW', self.close)
 
@@ -147,7 +150,7 @@ class PhotoSorterApp(ctk.CTk):
         self.controls.append(field)
         if browse:
             def choose():
-                path = filedialog.askdirectory() if browse == 'folder' else filedialog.askopenfilename(filetypes=[('Fotoğraf', '*.jpg *.jpeg *.png *.webp *.bmp')])
+                path = filedialog.askdirectory() if browse == 'folder' else filedialog.askopenfilename(filetypes=[('Fotoğraf', '*.jpg *.jpeg *.png *.webp *.bmp *.heic *.heif')])
                 if path:
                     field.delete(0, 'end')
                     field.insert(0, path)
@@ -202,12 +205,14 @@ class PhotoSorterApp(ctk.CTk):
         self.metrics = {}
         self.inference = (0, 0.)
         self.show_performance()
+        self.not_found = 0
+        self.result_label.configure(text='Sonuç bekleniyor', text_color='#94a3b8')
         self.stop.clear()
         self.lock(True)
         self.overall.set(0)
         self.detail.set(0)
         self.stage.configure(text='Hazırlanıyor…')
-        self.stats.configure(text='Taranan 0 · Kaydedilen 0 · Hata 0')
+        self.stats.configure(text=result_counts(0, 0, 0, 0))
         self.eta.configure(text='Tahmini kalan süre: ilk dosyadan sonra hesaplanacak')
         threading.Thread(target=SortWorker(job, self.stop, self.emit).run, daemon=True).start()
 
@@ -249,15 +254,23 @@ class PhotoSorterApp(ctk.CTk):
             elif kind == 'detail':
                 self.detail.set(value[0])
                 self.detail_text.configure(text=f'{value[1]} · %{value[0]*100:.0f}')
+            elif kind == 'counts':
+                scanned, saved, self.not_found, errors = value
+                self.stats.configure(text=result_counts(scanned, saved, self.not_found, errors))
+            elif kind == 'result':
+                name, outcome, reason = value
+                labels = {'saved': 'Kaydedildi', 'not_found': 'Bulunamadı', 'error': 'Hata'}
+                colors = {'saved': '#5eead4', 'not_found': '#fbbf24', 'error': '#f87171'}
+                self.result_label.configure(text=f'{labels[outcome]} · {name}\n{reason}', text_color=colors[outcome])
             elif kind == 'progress':
                 fraction, scanned, matched, errors, eta = value
                 self.overall.set(fraction)
-                self.stats.configure(text=f'Taranan {scanned} · Kaydedilen {matched} · Hata {errors}')
+                self.stats.configure(text=result_counts(scanned, matched, self.not_found, errors))
                 self.eta.configure(text=f'Tahmini kalan: {int(eta)//60} dk {int(eta)%60} sn')
             elif kind == 'done':
                 status, scanned, matched, errors = value
                 self.stage.configure(text=status)
-                self.stats.configure(text=f'Taranan {scanned} · Kaydedilen {matched} · Hata {errors}')
+                self.stats.configure(text=result_counts(scanned, matched, self.not_found, errors))
                 self.eta.configure(text='İşlem sonlandı')
                 if status in {'Tamamlandı', 'Hatalarla tamamlandı'}:
                     self.overall.set(1)

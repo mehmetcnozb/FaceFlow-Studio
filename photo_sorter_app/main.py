@@ -9,7 +9,7 @@ import sys
 APP_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = APP_DIR.parent
 DEPENDENCIES = {
-    'customtkinter': 'customtkinter', 'PIL': 'Pillow', 'numpy': 'numpy',
+    'customtkinter': 'customtkinter', 'PIL': 'Pillow', 'pillow_heif': 'pillow-heif', 'numpy': 'numpy',
     'cv2': 'opencv-python', 'onnxruntime': 'onnxruntime', 'insightface': 'insightface',
     'googleapiclient.discovery': 'google-api-python-client',
     'google_auth_oauthlib.flow': 'google-auth-oauthlib',

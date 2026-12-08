@@ -3,7 +3,12 @@ from dataclasses import dataclass
 from pathlib import Path
 import math
 
-IMAGES = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp', '.tif', '.tiff'}
+IMAGES = {'.jpg', '.jpeg', '.png', '.bmp', '.gif', '.webp', '.tif', '.tiff', '.heic', '.heif'}
+
+
+def result_counts(scanned, saved, not_found, errors):
+    text = f'Taranan {scanned} · Kaydedilen {saved} · Bulunamadı {not_found}'
+    return text + (f' · Hata {errors}' if errors else '')
 VIDEOS = {'.mp4', '.mov', '.avi', '.mkv', '.m4v', '.wmv', '.webm', '.mpeg', '.mpg'}
 PROFILES = {
     'fast': ('buffalo_sc', 320, 1.),

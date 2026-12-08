@@ -104,3 +104,9 @@ Bu klasörün bir üstündeki `KUR.bat` dosyasını ilk kurulumda çalıştırı
 Eksik veya bozuk paketler açılışta açıklanır. Hata kayıtları `%LOCALAPPDATA%/FaceFlowStudio/logs/application.log` dosyasına yazılır. Yalnızca bağımlılık kontrolü için proje kökünde `.venv/Scripts/python.exe photo_sorter_app/main.py --check` çalıştırılabilir.
 
 KUR.bat NVIDIA algıladığında CUDA bağımlılıklarını kurmayı dener. CPU kurulumu için kökte `powershell -ExecutionPolicy Bypass -File .\kurulum.ps1 -Hardware CPU` komutunu kullanın. InsightFace 0.7.3 yerine C++ derlemesi gerektirmeyen resmi 2.1 dağıtımı kullanılır. NumPy ve OpenCV sürümleri Python 3.12 ortamında birlikte doğrulanmak üzere sabitlendi. OpenCV dağıtımlarını aynı ortamda birlikte kurmayın.
+
+## Sonuç mesajları ve HEIC desteği
+
+HEIC/HEIF fotoğrafları `pillow-heif==1.1.1` ile okunur. Güncellemeden sonra `KUR.bat` ile bağımlılıkları kurun; mevcut CPU ortamını korumak için `powershell -ExecutionPolicy Bypass -File .\kurulum.ps1 -Hardware CPU` kullanılabilir.
+
+Yüz bulunmayan, benzerlik eşiğini geçmeyen veya minimum video görünme süresine ulaşmayan dosyalar **Bulunamadı** sayılır. Dosya okuma, analiz ve aktarım başarısızlıkları **Hata** sayılır; son sonuç alanında dosya adı ve neden gösterilir. Hata sayısı sıfırsa sayaçta Hata yazısı görünmez. Başarısız kaydetme işlemi Bulunamadı sayılmaz. Güncel test komutu: `python -m unittest test_file_safety test_pipeline test_speed test_results`. 29 test ve arayüz sonuç mesajları kontrolü geçti; HEIC okuma yapay olarak oluşturulmuş gerçek HEIC dosyasıyla sınandı. Gerçek Drive hesabıyla uçtan uca doğrulama yapılmamıştır.

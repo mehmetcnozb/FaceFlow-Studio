@@ -19,6 +19,7 @@ class SortWorker:
 
     def run(self):
         scanned = matched = errors = 0
+        not_found = 0
         status = 'Tamamlandı'
         cache = None
         perf = Performance(self.emit)
@@ -121,6 +122,14 @@ class SortWorker:
                                 self.emit('log', f'Drive kaydı tamamlandı: {name} ({ident})')
                             matched += 1
                             self.emit('log', f'Eşleşti: {name} · benzerlik {score:.3f}' + (f' · {seconds:.1f} sn' if video else ''))
+                            self.emit('result', (name, 'saved', 'Eşleşti ve kaydedildi'))
+                        else:
+                            not_found += 1
+                            reason = ('Yüz tespit edilmedi' if score < 0 else
+                                      'Minimum görünme süresi sağlanmadı' if video and score >= job.similarity else
+                                      'Aranan kişiyle eşleşme bulunamadı')
+                            self.emit('log', f'Bulunamadı · {name}: {reason}')
+                            self.emit('result', (name, 'not_found', reason))
                     except Cancelled:
                         if local_saved:
                             self.emit('log', f'İptal öncesi yerel kayıt korundu: {local_saved}')
@@ -129,9 +138,11 @@ class SortWorker:
                         logging.exception("Medya işlenemedi: %s", name)
                         errors += 1
                         self.emit('log', f'HATA · {name}: {exc}' + (f' | Yerel kopya korundu: {local_saved}' if local_saved else ''))
+                        self.emit('result', (name, 'error', str(exc) + (' · Yerel kopya korundu' if local_saved else '')))
                     finally:
                         temporary.unlink(missing_ok=True)
                     scanned += 1
+                    self.emit('counts', (scanned, matched, not_found, errors))
                     remaining = (time.monotonic()-started)/scanned*(len(files)-scanned)
                     self.emit('progress', (scanned/max(1, len(files)), scanned, matched, errors, remaining))
             if errors:
@@ -143,8 +154,10 @@ class SortWorker:
             errors += 1
             status = 'Başarısız'
             self.emit('log', f'HATA: {exc}')
+            self.emit('result', ('İşlem', 'error', str(exc)))
         finally:
             if cache:
                 cache.close()
             perf.publish()
+            self.emit('counts', (scanned, matched, not_found, errors))
             self.emit('done', (status, scanned, matched, errors))
