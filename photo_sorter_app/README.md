@@ -1,224 +1,106 @@
-# 📸 Fotoğraf Ayıklayıcı — Yüz Tanıma ile Akıllı Sınıflandırma
+# FaceFlow Studio — Fotoğraf ve video ayıklama
 
-Google Drive'daki veya bilgisayarınızdaki fotoğraflar arasından, seçtiğiniz bir kişinin
-yüzüne sahip fotoğrafları otomatik olarak bulup ayrı bir klasöre kopyalar.
+## Hız ve medya seçimi
 
-**Yüz Tanıma Motoru:** InsightFace (ArcFace) + ONNX Runtime **GPU (CUDA / TensorRT)**
+- **Aranacak dosya türü:** Fotoğraf + Video, Yalnızca Fotoğraf veya Yalnızca Video. Yerel ve Drive kaynaklarında filtre analiz/indirme öncesinde uygulanır.
+- **Dengeli:** buffalo_l, 640 piksel algılama, varsayılan 3 FPS. **Hızlı:** buffalo_sc, 320 piksel, 1 FPS. **Hassas:** buffalo_l, 640 piksel, 5 FPS. FPS ayrıca değiştirilebilir. Hızlı modda küçük/uzak yüzlerde doğruluk düşebilir; her modelde örneklerinize göre benzerlik eşiğini değerlendirin.
+- **Akıllı video taraması:** Eşleşme yokken en fazla saniyede bir kare inceler; eşleşme görülünce seçili FPS'e döner ve son eşleşmeden sonra en az iki saniye bu yoğunlukta kalır. Seyrek kareler arasındaki uzun boşluk görünme süresine eklenmez. Kısa görünümler kaçabilir; kapsamlı inceleme için kapatın. Bu özellik video çözümleme maliyetini kaldırmaz, yüz analizi çağrılarını azaltır.
+- **Tarama geçmişi:** Yerel dosyalardaki başarılı analizler kullanıcı dizinindeki `%LOCALAPPDATA%/FaceFlowStudio/analysis.sqlite3` dosyasında tutulur. Dosya yolu/boyutu/değişiklik zamanı, referansın SHA256 değeri ve analiz ayarları değişirse yeniden analiz yapılır. Video içeriğinin tamamı hash edilmez; zaman bilgileri korunarak değiştirilmiş dosyalarda geçmiş seçeneğini kapatıp yeniden tarayın. Görsel veya yüz vektörü saklanmaz. En fazla 20.000 sonuç tutulur. Drive kaynaklarında geçmiş kullanılmaz.
+- Geçmiş kullanıldığında analiz atlanır, eşleşen dosya seçili hedefe yeniden kaydedilir. Böylece yeni çıktı klasörü de doldurulur. Kaydetme/yükleme hatası sonraki çalıştırmada yeniden denenir; yarım kalan veya hatalı analiz önbelleğe alınmaz.
+- Performans paneli incelenen kare/fotoğraf sayısını, ortalama yüz analizi süresini, geçmişten gelen sonuç sayısını ve tamamlanan aşamaların indirme/analiz/yükleme/kopyalama sürelerini gösterir. Analiz süresi ilk model hazırlığını da içerir. Donanım rozeti sağlayıcıyı gösterir, kullanım yüzdesi değildir.
+- NVIDIA kurulumunda CPU paketini kaldırıp `requirements-cuda.txt` kurun. CUDA bağımlılıkları Python paketleriyle yüklenir ve uygulama DLL'leri önceden yükler. CPU/GPU/DirectML paketlerini aynı ortamda tutmayın.
 
----
+Gerçek Drive hesabıyla uçtan uca aktarım doğrulaması yapılmamıştır. GPU kurulumu indirilemediği için gerçek GPU analizi doğrulanmamıştır. CPU üzerinde Dengeli ve Hızlı profil gerçek referans fotoğrafla kontrol edilmiştir.
 
-## 🚀 Hızlı Başlangıç
+Referans fotoğraftaki en büyük yüzü kullanarak yerel veya Google Drive klasöründeki medyayı tarar. Kaynak dosyaları değiştirmez. Aynı isimli yerel çıktılara numara ekler.
 
-### 1. Python Kurulumu
+## Mimari
 
-Python 3.9 veya üzeri gereklidir. [python.org](https://www.python.org/downloads/) adresinden indirin.
+- `domain.py`: doğrulanan, değişmez iş ayarları ve ortak iptal sözleşmesi.
+- `hardware.py`: InsightFace motoru, sağlayıcı seçimi, CUDA bellek ön kontrolü ve CPU geri dönüşü.
+- `video.py`: OpenCV ile akış halinde kare örnekleme, toplam/kesintisiz süre hesabı.
+- `drive.py`: OAuth bağlantısı, klasör yetki kontrolü, sayfalama, parçalı indirme/yükleme.
+- `worker.py`: analiz ve kayıt iş akışı; kendi modelini ve HTTP istemcisini yöneten işçi.
+- `ui.py`: CustomTkinter kontrol paneli; sınırlı olay kuyruğunu ana iş parçacığında işler.
+- `file_safety.py`: özel oluşturma moduyla mevcut dosyaların üzerine yazmadan, iptal edilebilir kayıt.
+- `cache.py`: yerel analiz geçmişi ve ayarlara göre geçersizleştirme.
+- `performance.py`: aşama süreleri.
+- `main.py`: uygulama başlangıç noktası.
 
-Kurulum sırasında **"Add Python to PATH"** seçeneğini işaretlemeyi unutmayın!
+## Kurulum ve çalıştırma
 
-### 2. Kütüphaneleri Yükleme
+Python 3.10 veya üzeri kullanın. Yeni bir sanal ortamda aşağıdaki üç kurulumdan yalnızca birini seçin:
 
-Komut istemini (cmd) veya PowerShell'i açın, proje klasörüne gidin ve şu komutu çalıştırın:
-
-```bash
-cd photo_sorter_app
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+# CPU (varsayılan):
 pip install -r requirements.txt
-```
-
-> **Not:** `onnxruntime-gpu` paketi NVIDIA CUDA destekli GPU gerektirir.
-> GPU yoksa otomatik olarak CPU moduna düşer.
-
-> **Not:** İlk çalıştırmada InsightFace modeli (~300 MB) otomatik olarak
-> indirilir. Bu sadece bir kez olur.
-
-### 3. Uygulamayı Çalıştırma
-
-```bash
+# NVIDIA için bunun yerine: pip install -r requirements-cuda.txt
+# Windows DirectML için bunun yerine: pip install -r requirements-directml.txt
 python main.py
 ```
 
----
+ONNX Runtime CPU, GPU ve DirectML paketlerini aynı ortama birlikte kurmayın. CUDA sürümü ile CUDA/cuDNN bağımlılıklarının uyumlu olması gerekir. Bu sürüm resmi InsightFace 2.1 dağıtımını kullanır; doğrulanan Windows Python 3.12 kurulumunda C++ derlemesi gerekmemiştir. İlk model yüklemesi internet erişimi ve model indirmesi gerektirir.
 
-## ⚡ GPU Hızlandırma
+Bu bağımlılık dosyaları uyumluluk aralıklarıdır; doğrulanmış platform kilit dosyası değildir. Paketleme/dağıtım öncesi hedef makinede kurulumu doğrulayın ve sürümleri kilitleyin.
 
-Uygulama NVIDIA GPU'nuzu otomatik olarak algılar ve kullanır:
+## Kullanım
 
-| Provider | Hız | Açıklama |
-|---|---|---|
-| **TensorrtExecutionProvider** | ⚡⚡⚡ En hızlı | NVIDIA TensorRT optimizasyonu |
-| **CUDAExecutionProvider** | ⚡⚡ Hızlı | NVIDIA CUDA ile GPU hızlandırma |
-| **CPUExecutionProvider** | ⚡ Normal | GPU yoksa otomatik CPU modu |
+1. Tek kişinin net yüzünün bulunduğu referans fotoğrafı seçin.
+2. Yerel kaynak klasörü veya Drive klasör bağlantısını girin. Yalnızca doğrudan klasör içeriği taranır; alt klasörlere inilmez.
+3. Donanımı, benzerlik eşiğini, analiz FPS'ini ve minimum video görünme süresini ayarlayın.
+4. Toplam veya kesintisiz süre modunu seçin.
+5. Yerel, Drive veya her iki hedefi seçin; gerekli hedef alanlarını doldurun.
+6. Drive kullanılıyorsa bağlantı düğmesiyle yetkilendirin; ardından ayıklamayı başlatın.
 
-### GPU Gereksinimleri
-- NVIDIA GPU (GTX 1060+ / RTX serisi önerilir)
-- CUDA Toolkit 11.8 veya 12.x
-- cuDNN 8.x veya 9.x
-- `onnxruntime-gpu` paketi (`pip install onnxruntime-gpu`)
+Desteklenen videolar: MP4, MOV, AVI, MKV, M4V, WMV, WEBM, MPEG, MPG. Gerçek okunabilirlik OpenCV kurulumu ve codec desteğine bağlıdır. Kareler RAM'de biriktirilmez. Drive kaynaklı dosyalar sırayla geçici diske indirilir; bulut hedefli kullanımda da en büyük kaynak dosya için geçici disk alanı gerekir.
 
----
+## Süre hesabının anlamı
 
-## 🔑 Google Cloud credentials.json Nasıl Alınır?
+Varsayılan tarama hızı 3 FPS, minimum görünme süresi 3 saniyedir. Süre, eşleşen ardışık örnek karelerin zaman aralıklarının toplamıdır. Tek bir eşleşen kare sıfır saniye sayılır. Negatif örnek kesintisiz süreyi sıfırlar. Toplam modunda farklı görünme bölümleri toplanır; kesintisiz modunda en uzun bölüm kullanılır. Eşik karşılandığında analiz erken sonlanır.
 
-Google Drive klasörlerindeki fotoğraflara erişmek için bir `credentials.json` dosyasına
-ihtiyacınız var. Aşağıdaki adımları takip edin:
+Örnekleme gerçek karelerin tümünü incelemez: iki örnek arasındaki kısa kaybolmalar gözden kaçabilir, kısa görünümler hiç örneklenmeyebilir. Bu nedenle gösterilen değer kesin ekran süresi değil, örnekleme temelli tahmindir. Daha yüksek FPS doğruluğu artırırken işlem yükünü artırır. Zaman damgaları varsa kullanılır; geçersiz/ilerlemeyen zaman damgalarında FPS tabanlı süreye dönülür. Hatalı FPS bilgili videolar hata olarak raporlanır.
 
-### Adım 1: Google Cloud Console'a Gidin
+## Donanım
 
-1. Tarayıcınızda şu adrese gidin: [https://console.cloud.google.com](https://console.cloud.google.com)
-2. Google hesabınızla giriş yapın
+Otomatik mod CUDA sağlayıcısını ve `nvidia-smi` ile GPU 0'ın boş belleğini kontrol eder. 1536 MB altındaki boş bellekte CUDA seçilmez. Bu değer bir ön kontrol eşiğidir, çalışma garantisi değildir. Bellek bilgisi alınamıyorsa GPU denenir. Uygun CUDA yoksa mevcut DirectML, ardından CPU seçilir. Başlatma veya çalışma hatasında otomatik mod CPU'ya geçer ve aynı kareyi yeniden dener.
 
-### Adım 2: Yeni Proje Oluşturun
+Sadece GPU (CUDA) modu CUDA yoksa veya başlatılamıyorsa açık hata verir; CPU'ya uygulama düzeyinde geri dönmez. ONNX Runtime bazı desteklenmeyen işlemleri CPU'da çalıştırabilir; GPU seçimi her işlem düğümünün GPU'da yürütüleceği anlamına gelmez. Rozet oturumların etkin sağlayıcısını gösterir, GPU kullanım yüzdesini ölçmez.
 
-1. Sayfanın en üstünde, "Google Cloud" yazısının yanındaki **proje seçici** menüsüne tıklayın
-2. Açılan pencerede **"YENİ PROJE"** (veya "NEW PROJECT") butonuna tıklayın
-3. Proje adı olarak `FotoAyiklayici` yazın (istediğiniz adı verebilirsiniz)
-4. **"OLUŞTUR"** butonuna tıklayın
-5. Proje oluşturulduktan sonra o projeyi seçin
+## Google Drive
 
-### Adım 3: Google Drive API'yi Etkinleştirin
+Google Cloud projesinde Drive API'yi etkinleştirin; masaüstü OAuth istemcisinin `credentials.json` dosyasını bu klasöre koyun. Uygulama OAuth2 kullanıcı hesabı akışını kullanır. Service Account kurulumu bu sürüme dahil değildir.
 
-1. Sol menüden **"API'ler ve Hizmetler"** → **"Kitaplık"** (Library) seçeneğine gidin
-2. Arama çubuğuna **"Google Drive API"** yazın
-3. Çıkan sonuçtan **"Google Drive API"** tıklayın
-4. **"ETKİNLEŞTİR"** (ENABLE) butonuna tıklayın
+Arbitrary Folder ID ile mevcut klasörlere erişim ve dosya yükleme için `https://www.googleapis.com/auth/drive` izni istenir. Önceki salt okunur token yeniden kullanılmaz; kullanıcı yeniden yetkilendirir. `token.json` ve kimlik bilgilerini paylaşmayın. `.gitignore` bunları ve geçici token dosyasını hariç tutar.
 
-### Adım 4: OAuth İzin Ekranını Ayarlayın
+Aktarımlar 8 MiB parçalarla yapılır. Yükleme `resumable=True` kullanır; geçici ağ/API hatalarında sınırlı yeniden deneme vardır. Aynı işlem içinde aktarım sürdürülebilir, uygulama yeniden başlatıldıktan sonra devam etme desteklenmez. Drive'daki mevcut dosyalar güncellenmez; her eşleşme yeni dosya oluşturur. Tekrarlanan işler Drive'da aynı adlı kopyalar oluşturabilir.
 
-1. Sol menüden **"API'ler ve Hizmetler"** → **"OAuth izin ekranı"** (OAuth consent screen) seçeneğine gidin
-2. Kullanıcı türü olarak **"Harici"** (External) seçin → **"OLUŞTUR"**
-3. Açılan formda:
-   - **Uygulama adı**: `Fotoğraf Ayıklayıcı` yazın
-   - **Kullanıcı destek e-postası**: Kendi e-postanızı seçin
-   - **Geliştirici iletişim bilgileri**: Kendi e-postanızı yazın
-4. **"KAYDET VE DEVAM ET"** butonuna tıklayın
-5. **"Kapsamlar"** (Scopes) sayfasında değişiklik yapmadan **"KAYDET VE DEVAM ET"**
-6. **"Test kullanıcıları"** sayfasında:
-   - **"ADD USERS"** butonuna tıklayın
-   - Kendi Gmail adresinizi ekleyin
-   - **"KAYDET VE DEVAM ET"**
+Yerel + Drive modunda yerel kayıt başarıyla tamamlandıktan sonra bulut yüklenir. Bulut başarısız olursa yerel dosya korunur ve hata günlüğünde belirtilir. Kaydedilen sayısı, seçilen bütün hedefleri başarıyla tamamlayan dosyaları sayar. Bu işlem sürekli klasör izleme veya silme eşitlemesi değildir.
 
-### Adım 5: OAuth Kimlik Bilgileri Oluşturun
+## İlerleme ve iptal
 
-1. Sol menüden **"API'ler ve Hizmetler"** → **"Kimlik bilgileri"** (Credentials) seçeneğine gidin
-2. Üstteki **"+ KİMLİK BİLGİLERİ OLUŞTUR"** butonuna tıklayın
-3. Açılan menüden **"OAuth istemci kimliği"** (OAuth client ID) seçin
-4. **Uygulama türü** olarak **"Masaüstü uygulaması"** (Desktop app) seçin
-5. Ad olarak `FotoAyiklayici` yazın
-6. **"OLUŞTUR"** butonuna tıklayın
+Dosya ilerlemesi analiz veya aktarım parçasını, ana çubuk tamamlanan dosyaları gösterir. Tahmini süre tamamlanan dosyaların ortalamasından hesaplanır; farklı boyutlu videolarda yaklaşık değerdir. Durdur komutu kareler, kopyalama blokları ve ağ parçaları arasında işlenir. Devam eden model indirmesi, tek çıkarım veya ağ isteği anında kesilemez. Pencere kapatılırken işçinin güvenli biçimde sonlanması beklenir.
 
-### Adım 6: credentials.json Dosyasını İndirin
+## Doğrulama
 
-1. Kimlik bilgileri oluşturulduktan sonra açılan pencerede **"JSON İNDİR"** butonuna tıklayın
-2. İndirilen dosyanın adını **`credentials.json`** olarak değiştirin
-3. Bu dosyayı **`photo_sorter_app`** klasörüne kopyalayın (main.py dosyasının yanına)
-
-> ⚠️ **ÖNEMLİ:** `credentials.json` dosyasını kimseyle paylaşmayın!
-> Bu dosya sizin Google hesabınıza erişim sağlar.
-
-### Adım 7: Uygulamayı Kullanın
-
-1. `python main.py` ile uygulamayı başlatın
-2. **"🔑 Giriş Yap"** butonuna tıklayın
-3. Tarayıcınızda Google giriş sayfası açılacak
-4. Google hesabınızla giriş yapın ve izin verin
-5. "Bu uygulama doğrulanmadı" uyarısı çıkarsa:
-   - **"Gelişmiş"** (Advanced) bağlantısına tıklayın
-   - **"FotoAyiklayici'ye git (güvenli değil)"** bağlantısına tıklayın
-   - İzinleri onaylayın
-6. Giriş başarılı olduğunda uygulama otomatik olarak bağlanacak
-
----
-
-## 📖 Kullanım Kılavuzu
-
-### Google Drive'dan Fotoğraf Ayıklama
-
-1. **Referans fotoğraf seçin:** Sol paneldeki "Referans Fotoğraf Seç" butonuyla
-   aradığınız kişinin net bir yüz fotoğrafını seçin
-2. **Google Drive'a bağlanın:** "🔑 Giriş Yap" butonuyla hesabınıza bağlanın
-3. **Drive linkini yapıştırın:** Google Drive'daki klasörün paylaşım linkini
-   "Google Drive Klasör Linki" alanına yapıştırın
-4. **Çıktı klasörü seçin:** Eşleşen fotoğrafların kaydedileceği klasörü belirleyin
-5. **Hassasiyeti ayarlayın:** Sol paneldeki slider ile benzerlik eşiğini ayarlayın
-   - **0.20-0.30:** Esnek — daha fazla eşleşme bulur ama hatalı eşleşme riski artar
-   - **0.35-0.45:** Dengeli — önerilen ayar
-   - **0.50-0.70:** Katı — sadece çok benzer yüzler eşleşir
-6. **Alt klasör tarama:** "Alt klasörleri de tara" seçeneği ile iç içe klasörleri de tarayabilirsiniz
-7. **Başlatın:** "▶️ Ayıklamayı Başlat" butonuna tıklayın
-
-### Yerel Klasörden Fotoğraf Ayıklama
-
-1. Kaynak seçiminde **"💻 Yerel Klasör"** sekmesine geçin
-2. Bilgisayarınızdaki fotoğraf klasörünü seçin
-3. Diğer adımlar aynı
-
----
-
-## ❓ Sık Sorulan Sorular
-
-**S: İlk çalıştırmada çok uzun sürüyor, normal mi?**
-
-C: Evet! İlk referans fotoğraf seçiminde InsightFace modeli (~300 MB) otomatik olarak
-indirilir. Bu sadece bir kez olur, sonraki kullanımlarda çok daha hızlıdır.
-
-**S: GPU kullanılıyor mu nasıl anlarım?**
-
-C: Uygulama başlatıldığında sağ üst köşede GPU durumu gösterilir:
-- 🟢 **GPU Aktif: CUDAExecutionProvider** — GPU kullanılıyor
-- 🟡 **CPU Modu** — GPU bulunamadı, CPU ile çalışıyor
-
-**S: "credentials.json bulunamadı" hatası alıyorum?**
-
-C: `credentials.json` dosyasının `photo_sorter_app` klasörü içinde,
-`main.py` dosyasıyla aynı dizinde olduğundan emin olun.
-
-**S: Google'da "Bu uygulama doğrulanmadı" uyarısı çıkıyor?**
-
-C: Bu normaldir çünkü uygulamanız henüz Google tarafından doğrulanmamıştır.
-"Gelişmiş" → "... güvenli değil" seçeneklerini tıklayarak devam edebilirsiniz.
-Bu sadece sizin kendi hesabınız olduğu için güvenlidir.
-
-**S: Eşleşme bulunamıyor, ne yapmalıyım?**
-
-C: Hassasiyet (threshold) değerini düşürerek daha esnek eşleşme sağlayabilirsiniz.
-Ayrıca referans fotoğrafın net ve yüzün açıkça görünür olduğundan emin olun.
-
-**S: Google Drive kullanmadan sadece yerel klasörle çalışabilir miyim?**
-
-C: Evet! "💻 Yerel Klasör" sekmesine geçip bilgisayarınızdaki bir klasörü seçebilirsiniz.
-Bu durumda `credentials.json` dosyasına gerek yoktur.
-
-**S: Alt klasörlerdeki fotoğrafları da tarıyor mu?**
-
-C: Evet! "Alt klasörleri de tara (recursive)" seçeneği varsayılan olarak açıktır.
-Hem Drive hem yerel klasör modunda alt klasörleri de tarar.
-
----
-
-## 📁 Dosya Yapısı
-
-```
-photo_sorter_app/
-├── main.py              # Ana uygulama kodu (GPU destekli)
-├── requirements.txt     # Python kütüphaneleri
-├── credentials.json     # Google API kimlik bilgileri (siz ekleyeceksiniz)
-├── token.json           # Otomatik oluşturulur (giriş sonrası)
-└── README.md            # Bu dosya
+```powershell
+python -m unittest test_file_safety test_pipeline test_speed -v
+python -m compileall -q .
 ```
 
----
+Testler süre mantığını, kare atlamayı, CPU geri dönüşünü, kayıt korumasını, iptali ve bulut hatasında yerel çıktının korunmasını kapsar. GPU, yüz modeli, gerçek Drive ve masaüstü görünümü hedef bilgisayarda ayrıca kabul testinden geçirilmelidir. Gerçek hesap/donanım testleri yapılmadan üretim sertifikasyonu iddiası yoktur.
 
-## 🛠️ Teknik Detaylar
+## Resmî teknik kaynaklar
 
-- **Yüz Tanıma:** InsightFace (ArcFace modeli) + ONNX Runtime GPU
-- **GPU Desteği:** CUDA / TensorRT / CPU otomatik seçim
-- **Benzerlik Ölçümü:** Cosine Similarity (normalize edilmiş embedding'ler)
-- **GUI:** CustomTkinter (modern dark theme)
-- **Google Drive:** OAuth 2.0 ile Drive API v3
-- **Bellek Optimizasyonu:** Drive dosyaları doğrudan bellekte işlenir (disk I/O minimize)
-- **Recursive Tarama:** Alt klasörlerin otomatik taranması (Drive + yerel)
+- ONNX Runtime sağlayıcıları: https://onnxruntime.ai/docs/execution-providers/
+- CUDA yapılandırması: https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html
+- Drive parçalı yükleme: https://developers.google.com/workspace/drive/api/guides/manage-uploads
 
----
+## Windows'ta kolay başlatma
 
-## 📝 Lisans
+Bu klasörün bir üstündeki `KUR.bat` dosyasını ilk kurulumda çalıştırın; ardından `BASLAT.bat` dosyasını açın. Başlatıcı, proje ana klasöründeki Python 3.12 sanal ortamını kullanır. Güncel kaynaklar deponun `photo_sorter_app` klasöründedir.
 
-Bu proje kişisel kullanım için oluşturulmuştur.
+Eksik veya bozuk paketler açılışta açıklanır. Hata kayıtları `%LOCALAPPDATA%/FaceFlowStudio/logs/application.log` dosyasına yazılır. Yalnızca bağımlılık kontrolü için proje kökünde `.venv/Scripts/python.exe photo_sorter_app/main.py --check` çalıştırılabilir.
+
+KUR.bat NVIDIA algıladığında CUDA bağımlılıklarını kurmayı dener. CPU kurulumu için kökte `powershell -ExecutionPolicy Bypass -File .\kurulum.ps1 -Hardware CPU` komutunu kullanın. InsightFace 0.7.3 yerine C++ derlemesi gerektirmeyen resmi 2.1 dağıtımı kullanılır. NumPy ve OpenCV sürümleri Python 3.12 ortamında birlikte doğrulanmak üzere sabitlendi. OpenCV dağıtımlarını aynı ortamda birlikte kurmayın.

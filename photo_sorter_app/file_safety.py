@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 
-def copy_unique(source, directory, name):
+def copy_unique(source, directory, name, stop=None):
     # Drive names must never be interpreted as local paths.
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).rstrip(' .') or 'photo'
     if name.split('.')[0].upper() in {'CON', 'PRN', 'AUX', 'NUL', *[f'COM{i}' for i in range(1, 10)], *[f'LPT{i}' for i in range(1, 10)]}:
@@ -20,6 +20,9 @@ def copy_unique(source, directory, name):
         try:
             with target, open(source, 'rb') as original:
                 while True:
+                    if stop is not None:
+                        from domain import checkpoint
+                        checkpoint(stop)
                     chunk = original.read(1024 * 1024)
                     if not chunk:
                         break

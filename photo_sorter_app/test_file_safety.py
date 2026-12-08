@@ -32,6 +32,19 @@ class FileSafetyTests(unittest.TestCase):
                 copy_unique(root / 'missing', root, 'photo.jpg')
             self.assertFalse((root / 'photo.jpg').exists())
 
+    def test_cancelled_copy_preserves_original_and_removes_partial(self):
+        import threading
+        from domain import Cancelled
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / 'source.jpg'
+            source.write_bytes(b'image')
+            stop = threading.Event()
+            stop.set()
+            with self.assertRaises(Cancelled):
+                copy_unique(source, root, 'output.jpg', stop)
+            self.assertFalse((root / 'output.jpg').exists())
+            self.assertEqual(source.read_bytes(), b'image')
 
 
 if __name__ == '__main__':
